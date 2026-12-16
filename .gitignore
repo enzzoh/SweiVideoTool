@@ -1,1 +1,12 @@
+# Rust build output
 /target
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store
