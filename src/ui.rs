@@ -68,18 +68,32 @@ pub fn menu(title: &str, items: &[&str], zero: &str) -> Option<usize> {
     }
 }
 
-/// Cleans up a path dragged into the terminal (quotes, PowerShell's `& '...'`, bash's `\\ `).
+/// Cleans up a path dragged into the terminal:
+/// quotes, PowerShell's `& 'it''s.mp4'` and the bash/macOS `video\ \(1\).mp4` escapes.
 pub fn clean_path(raw: &str) -> PathBuf {
-    let mut s = raw.trim();
-    // PowerShell pastes dragged files as: & 'C:\...'
-    s = s.strip_prefix("& ").unwrap_or(s).trim();
-    let s = s.trim_matches(|c| c == '"' || c == '\'');
-    let s = if cfg!(windows) {
+    let s = raw.trim();
+    let s = s.strip_prefix("& ").unwrap_or(s).trim();
+    let path = if let Some(inner) = s.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
+        // PowerShell escapes a ' inside '...' by doubling it
+        inner.replace("''", "'")
+    } else if let Some(inner) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+        inner.to_string()
+    } else if cfg!(windows) {
+        // backslash is the path separator on Windows, never an escape
         s.to_string()
     } else {
-        s.replace("\\ ", " ")
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' {
+                chars.next().unwrap_or(c)
+            } else {
+                c
+            });
+        }
+        out
     };
-    PathBuf::from(s)
+    PathBuf::from(path)
 }
 
 pub fn ask_file() -> Option<PathBuf> {
@@ -140,8 +154,14 @@ mod tests {
     fn clean_path_strips_quotes_and_powershell_prefix() {
         assert_eq!(clean_path(r#"  "a b.mp4"  "#), PathBuf::from("a b.mp4"));
         assert_eq!(clean_path("& 'a b.mp4'"), PathBuf::from("a b.mp4"));
+        assert_eq!(clean_path("& 'C:/it''s.mp4'"), PathBuf::from("C:/it's.mp4"));
         if !cfg!(windows) {
             assert_eq!(clean_path(r"a\ b.mp4"), PathBuf::from("a b.mp4"));
+            assert_eq!(
+                clean_path(r"/v/video\ \(1\).mp4"),
+                PathBuf::from("/v/video (1).mp4")
+            );
+            assert_eq!(clean_path(r"/v/it\'s.mp4"), PathBuf::from("/v/it's.mp4"));
         }
     }
 }

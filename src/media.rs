@@ -195,6 +195,41 @@ pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
     Ok(out)
 }
 
+/// For downloads: rewraps without re-encoding when the target container can hold the streams
+/// and the result plays everywhere (H.264 + AAC/MP3 for mp4/mov, anything for mkv);
+/// otherwise does a full conversion.
+pub fn remux_or_convert(input: &Path, fmt: &str) -> Res<PathBuf> {
+    let codec = |sel| {
+        probe(
+            input,
+            &["-select_streams", sel, "-show_entries", "stream=codec_name"],
+        )
+    };
+    let copy_ok = fmt == "mkv" || {
+        let audio = codec("a:0")?;
+        codec("v:0")? == "h264" && ["", "aac", "mp3"].contains(&audio.as_str())
+    };
+    if copy_ok {
+        if input
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(fmt))
+        {
+            return Ok(input.to_path_buf());
+        }
+        let out = output_for(input, "", fmt);
+        let mut c = ffmpeg()?;
+        c.arg("-i")
+            .arg(input)
+            .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"])
+            .arg(&out);
+        if run(&mut c).is_ok() {
+            return Ok(out);
+        }
+        fs::remove_file(&out).ok();
+    }
+    convert(input, fmt)
+}
+
 /// Asks for a format from `formats` and converts `input` to it.
 pub fn convert_menu(input: &Path, title: &str, formats: &[&str]) -> Res<Option<PathBuf>> {
     let Some(i) = menu(title, formats, "back") else {
