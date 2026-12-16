@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "SweiVideoTool"
+name = "swei-video-tool"
 version = "1.0.0"

@@ -1,13 +1,7 @@
-use crate::tools::*;
-use crate::ui::*;
+use crate::tools::{cmd, magick_bin, output_for, run, Res};
+use crate::ui::{ask_file, menu, GREEN, RESET};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
-
-fn magick() -> Res<Command> {
-    // no Windows existe um convert.exe do sistema que NÃO é o ImageMagick
-    if find("magick").is_some() || cfg!(windows) { cmd("magick") } else { cmd("convert") }
-}
 
 pub fn run_menu() -> Res<Option<PathBuf>> {
     let items = [
@@ -17,14 +11,17 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
         "imagens → PDF",
         "Word / PowerPoint / Excel / ODT → PDF",
     ];
-    let Some(i) = menu("pdf", &items, "voltar") else { return Ok(None) };
+    let Some(i) = menu("pdf", &items, "voltar") else {
+        return Ok(None);
+    };
     match i {
         0 | 1 => {
             let Some(f) = ask_file() else { return Ok(None) };
             let dir = output_for(&f, "_paginas", "");
             fs::create_dir(&dir).map_err(|e| e.to_string())?;
             let kind = if i == 0 { "-png" } else { "-jpeg" };
-            let r = cmd("pdftoppm").and_then(|mut c| run(c.args([kind, "-r", "200"]).arg(&f).arg(dir.join("pagina"))));
+            let r = cmd("pdftoppm")
+                .and_then(|mut c| run(c.args([kind, "-r", "200"]).arg(&f).arg(dir.join("pagina"))));
             if let Err(e) = r {
                 fs::remove_dir_all(&dir).ok();
                 return Err(e);
@@ -34,7 +31,10 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
         2 => {
             let Some(f) = ask_file() else { return Ok(None) };
             let out = output_for(&f, "", "txt");
-            run(cmd("pdftotext")?.args(["-layout", "-enc", "UTF-8"]).arg(&f).arg(&out))?;
+            run(cmd("pdftotext")?
+                .args(["-layout", "-enc", "UTF-8"])
+                .arg(&f)
+                .arg(&out))?;
             Ok(Some(out))
         }
         3 => {
@@ -42,11 +42,13 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
             let mut imgs = Vec::new();
             while let Some(f) = ask_file() {
                 imgs.push(f);
-                println!("{G}+ {} imagem(ns){X}", imgs.len());
+                println!("{GREEN}+ {} imagem(ns){RESET}", imgs.len());
             }
-            let Some(first) = imgs.first() else { return Ok(None) };
+            let Some(first) = imgs.first() else {
+                return Ok(None);
+            };
             let out = output_for(first, "", "pdf");
-            run(magick()?.args(&imgs).arg("-auto-orient").arg(&out))?;
+            run(cmd(magick_bin())?.args(&imgs).arg("-auto-orient").arg(&out))?;
             Ok(Some(out))
         }
         _ => {
@@ -55,11 +57,18 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
             let tmp = output_for(&f, "_tmp_pdf", "");
             fs::create_dir(&tmp).map_err(|e| e.to_string())?;
             let r = (|| {
-                run(cmd("soffice")?.args(["--headless", "--convert-to", "pdf", "--outdir"]).arg(&tmp).arg(&f))?;
-                let made = tmp.join(f.file_stem().unwrap_or_default()).with_extension("");
-                let made = PathBuf::from(format!("{}.pdf", made.display()));
+                run(cmd("soffice")?
+                    .args(["--headless", "--convert-to", "pdf", "--outdir"])
+                    .arg(&tmp)
+                    .arg(&f))?;
+                // soffice mantém o nome inteiro: "rel.v2.docx" vira "rel.v2.pdf"
+                let mut name = f.file_stem().unwrap_or_default().to_os_string();
+                name.push(".pdf");
+                let made = tmp.join(name);
                 if !made.exists() {
-                    return Err("o LibreOffice não gerou o PDF (feche ele se estiver aberto)".to_string());
+                    return Err(
+                        "o LibreOffice não gerou o PDF (feche ele se estiver aberto)".to_string(),
+                    );
                 }
                 let out = output_for(&f, "", "pdf");
                 fs::rename(&made, &out).map_err(|e| e.to_string())?;

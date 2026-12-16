@@ -1,7 +1,10 @@
-use crate::tools::*;
-use crate::ui::*;
+use crate::tools::{cmd, ffmpeg, output_for, run, Res};
+use crate::ui::{menu, CYAN, GREEN, RED, RESET};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Tamanhos-alvo oferecidos nos menus de compressão (limites comuns de Discord e afins).
+pub const SIZE_PRESETS_MB: [f64; 3] = [25.0, 10.0, 8.0];
 
 fn probe(input: &Path, args: &[&str]) -> Res<String> {
     let o = cmd("ffprobe")?
@@ -15,17 +18,32 @@ fn probe(input: &Path, args: &[&str]) -> Res<String> {
 }
 
 fn has_stream(input: &Path, kind: &str) -> Res<bool> {
-    Ok(!probe(input, &["-select_streams", kind, "-show_entries", "stream=index"])?.is_empty())
+    Ok(!probe(
+        input,
+        &["-select_streams", kind, "-show_entries", "stream=index"],
+    )?
+    .is_empty())
 }
 
-/// Comprime pra caber em `mb` megabytes (2 passadas, tipo o 8mb.video).
+/// Comprime pra caber em `mb` megabytes com x264 em 2 passadas.
+/// Se o resultado passar do limite, reduz o bitrate e tenta de novo (até 4 vezes).
 pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     let limit = (mb * 1024.0 * 1024.0) as u64;
     let size = fs::metadata(input).map_err(|e| e.to_string())?.len();
-    let is_mp4 = input.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
-    let codec = probe(input, &["-select_streams", "v:0", "-show_entries", "stream=codec_name"])?;
+    let is_mp4 = input
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
+    let codec = probe(
+        input,
+        &[
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name",
+        ],
+    )?;
     if size <= limit && is_mp4 && codec.starts_with("h264") {
-        println!("{G}já cabe em {mb}MB, não precisa comprimir{X}");
+        println!("{GREEN}já cabe em {mb}MB, não precisa comprimir{RESET}");
         return Ok(input.to_path_buf());
     }
     if !has_stream(input, "v:0")? {
@@ -44,10 +62,16 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     let result = (|| {
         for attempt in 1..=4 {
             let total_k = budget * 8.0 / dur / 1000.0;
-            let audio_k = if !audio { 0.0 } else { (total_k * 0.15).clamp(24.0, 128.0).floor() };
+            let audio_k = if !audio {
+                0.0
+            } else {
+                (total_k * 0.15).clamp(24.0, 128.0).floor()
+            };
             let video_k = (total_k - audio_k).floor();
             if video_k < 20.0 {
-                return Err(format!("vídeo longo demais pra caber em {mb}MB, tenta um limite maior"));
+                return Err(format!(
+                    "vídeo longo demais pra caber em {mb}MB, tenta um limite maior"
+                ));
             }
             let h = match video_k as u32 {
                 0..=199 => 240,
@@ -60,18 +84,42 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
             let vf = format!(
                 "scale=w='if(gt(iw,ih),-2,min({h},trunc(iw/2)*2))':h='if(gt(iw,ih),min({h},trunc(ih/2)*2),-2)'"
             );
-            println!("{C}comprimindo (tentativa {attempt}) → {h}p, {video_k}k vídeo, {audio_k}k áudio{X}");
+            println!("{CYAN}comprimindo (tentativa {attempt}) → {h}p, {video_k}k vídeo, {audio_k}k áudio{RESET}");
             for pass in ["1", "2"] {
                 let mut c = ffmpeg()?;
                 c.arg("-i").arg(input);
-                c.args(["-map", "0:v:0", "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p"]);
-                c.args(["-vf", &vf, "-b:v", &format!("{video_k}k"), "-pass", pass, "-passlogfile"]);
+                c.args([
+                    "-map", "0:v:0", "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p",
+                ]);
+                c.args([
+                    "-vf",
+                    &vf,
+                    "-b:v",
+                    &format!("{video_k}k"),
+                    "-pass",
+                    pass,
+                    "-passlogfile",
+                ]);
                 c.arg(&passlog);
                 if pass == "1" {
-                    c.args(["-an", "-f", "null", if cfg!(windows) { "NUL" } else { "/dev/null" }]);
+                    c.args([
+                        "-an",
+                        "-f",
+                        "null",
+                        if cfg!(windows) { "NUL" } else { "/dev/null" },
+                    ]);
                 } else {
                     if audio {
-                        c.args(["-map", "0:a:0", "-c:a", "aac", "-ac", "2", "-b:a", &format!("{audio_k}k")]);
+                        c.args([
+                            "-map",
+                            "0:a:0",
+                            "-c:a",
+                            "aac",
+                            "-ac",
+                            "2",
+                            "-b:a",
+                            &format!("{audio_k}k"),
+                        ]);
                     }
                     c.args(["-movflags", "+faststart"]).arg(&out);
                 }
@@ -81,7 +129,7 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
             if got <= limit {
                 return Ok(out.clone());
             }
-            println!("{R}passou do limite, tentando de novo...{X}");
+            println!("{RED}passou do limite, tentando de novo...{RESET}");
             budget *= limit as f64 / got as f64 * 0.92;
         }
         Err(format!("não consegui chegar em {mb}MB"))
@@ -106,7 +154,9 @@ fn convert_with(input: &Path, ext: &str, args: &[&str]) -> Res<PathBuf> {
 
 pub fn to_audio(input: &Path) -> Res<Option<PathBuf>> {
     let fmts = ["mp3", "m4a", "wav", "flac", "ogg", "opus"];
-    let Some(i) = menu("formato de áudio", &fmts, "voltar") else { return Ok(None) };
+    let Some(i) = menu("formato de áudio", &fmts, "voltar") else {
+        return Ok(None);
+    };
     if !has_stream(input, "a:0")? {
         return Err("esse arquivo não tem áudio".into());
     }
@@ -123,7 +173,9 @@ pub fn to_audio(input: &Path) -> Res<Option<PathBuf>> {
 
 pub fn to_video(input: &Path) -> Res<Option<PathBuf>> {
     let fmts = ["mp4", "mkv", "webm", "mov", "avi", "gif"];
-    let Some(i) = menu("formato de vídeo", &fmts, "voltar") else { return Ok(None) };
+    let Some(i) = menu("formato de vídeo", &fmts, "voltar") else {
+        return Ok(None);
+    };
     if !has_stream(input, "v:0")? {
         return Err("esse arquivo não tem vídeo".into());
     }
