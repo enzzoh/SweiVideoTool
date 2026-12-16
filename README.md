@@ -1,114 +1,149 @@
 # SweiVideoTool
 
-A small terminal app for downloading and converting media, written in Rust.
+**The editor's handy little helper, and a real time-saver.**
 
-- Download videos from YouTube, TikTok, Instagram, X, Reddit and [1000+ other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
-- Save them as **mp4, mkv, webm, mov, gif, mp3, m4a, wav, flac, opus** or grab the **thumbnail** as jpg/png
-- Compress videos to fit upload limits (**8 / 10 / 25 MB** or a custom size)
-- Convert local video, audio and PDF files
+Tired of sketchy websites full of ads just to download a video or convert a file?
+Waiting in line, hitting file-size limits, getting watermarks, wondering where your file went?
 
-It's a front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), which do the heavy lifting.
+**SweiVideoTool does it all right on your PC.** Free, no ads, no uploads, no account.
 
-## Requirements
+## What it does
 
-SweiVideoTool doesn't ship these programs, so install them first:
+- **Download videos** from YouTube, TikTok, Instagram, X (Twitter), Reddit and [1000+ other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
+- **Pick the format you want**: mp4, mkv, webm, mov, gif, mp3, m4a, wav, flac, opus, or just the thumbnail (jpg/png)
+- **Shrink videos** to 8, 10 or 25 MB (or any size), perfect for Discord, WhatsApp and email
+- **Turn a video into audio** in one step
+- **Convert** video, audio and PDF files (PDF → image, PDF → text, images → PDF, Word/PowerPoint/Excel → PDF)
 
-| Program | Needed for | Required? |
-|---|---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading | yes |
-| [FFmpeg](https://ffmpeg.org) (includes ffprobe) | converting and compressing | yes |
-| [Deno](https://deno.com) | YouTube downloads | for YouTube |
-| [Poppler](https://poppler.freedesktop.org) | PDF → image / text | PDF menu only |
-| [ImageMagick](https://imagemagick.org) | images → PDF | PDF menu only |
-| [LibreOffice](https://www.libreoffice.org) | Word / PowerPoint / Excel → PDF | PDF menu only |
+Your files never leave your computer, and nothing you already have gets overwritten.
 
-Inside the app, option **7** shows which ones it can find.
+## Getting started (Windows)
 
-### Windows
+### 1. Install the helpers
 
-Open PowerShell and run **one line at a time**:
+SweiVideoTool works together with a few free programs. Open **PowerShell** (search for it in the Start menu) and copy and run **each command separately**, pressing Enter after each one and waiting for it to finish:
 
 ```powershell
 winget install yt-dlp.yt-dlp
+```
+
+```powershell
 winget install Gyan.FFmpeg
+```
+
+```powershell
 winget install DenoLand.Deno
 ```
 
-Optional, for the PDF menu:
+<details>
+<summary>Want the PDF tools too? Install these as well (optional)</summary>
 
 ```powershell
 winget install oschwartz10612.Poppler
+```
+
+```powershell
 winget install ImageMagick.ImageMagick
+```
+
+```powershell
 winget install TheDocumentFoundation.LibreOffice
 ```
 
-Then **close and reopen the terminal** so it finds the new programs.
+</details>
 
-### Linux (Debian/Ubuntu)
+When it's done, **close PowerShell**.
+
+### 2. Download SweiVideoTool
+
+Grab `SweiVideoTool.exe` from the [**Releases page**](https://github.com/enzzoh/SweiVideoTool/releases) and double-click it. That's it!
+
+> Not sure everything is installed? Open the app and choose option **7**. It shows what's ready and what's missing.
+
+## How to use
+
+Just type the number of what you want and press Enter:
+
+```
+  1 - download video
+  2 - compress a video from your PC
+  3 - video → audio
+  4 - convert video format
+  5 - convert audio format
+  6 - convert PDF
+  7 - check what's installed
+  8 - update the downloader
+  0 - exit
+```
+
+- **To pick a file**, just drag it into the window and press Enter.
+- **Downloads** go to your `Downloads/SweiVideoTool` folder.
+- **Converted files** are saved right next to the original.
+
+## Something went wrong?
+
+| Problem | What to do |
+|---|---|
+| A site stopped downloading | Sites change often. Use option **8** to update, or run `winget upgrade yt-dlp.yt-dlp` |
+| It says I need to log in (Instagram, X, age-restricted videos) | Choose the "yes, firefox" option when asked about login. Firefox works best |
+| It says something "is not installed" | Install it with the commands above, then reopen the app |
+| Netflix, Prime Video, Disney+ won't download | Those are copy-protected, so it's not possible |
+
+---
+
+<details>
+<summary>Linux / macOS</summary>
+
+There's no ready-made download for these yet, so you need to build it ([Rust](https://rustup.rs) required).
+
+**Linux (Debian/Ubuntu):**
 
 ```bash
 sudo apt install ffmpeg pipx
 pipx install "yt-dlp[default]"
 curl -fsSL https://deno.land/install.sh | sh
-sudo apt install poppler-utils imagemagick libreoffice   # optional, PDF menu
+sudo apt install poppler-utils imagemagick libreoffice   # optional, PDF tools
 ```
 
-### macOS
+**macOS:**
 
 ```bash
 brew install yt-dlp ffmpeg deno
-brew install poppler imagemagick && brew install --cask libreoffice   # optional, PDF menu
+brew install poppler imagemagick && brew install --cask libreoffice   # optional, PDF tools
 ```
 
-## Installation
-
-**Windows:** download `SweiVideoTool.exe` from [Releases](https://github.com/enzzoh/SweiVideoTool/releases) and run it.
-
-**Build from source** (any OS, needs [Rust](https://rustup.rs)):
+Then:
 
 ```bash
 git clone https://github.com/enzzoh/SweiVideoTool
 cd SweiVideoTool
-cargo build --release      # output: target/release/SweiVideoTool(.exe)
+cargo run --release
 ```
 
-On Windows, Rust also needs the C++ build tools:
+</details>
+
+<details>
+<summary>For developers</summary>
+
+Built in Rust with zero dependencies. It drives [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org) under the hood.
+
+**Building on Windows:**
 
 ```powershell
 winget install Rustlang.Rustup
+```
+
+```powershell
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-After that, double-clicking `rodar.bat` builds (first time only) and starts the app.
-
-## Usage
-
-```
-  1 - download video (youtube, tiktok, insta, x, reddit...)
-  2 - compress a local video (8 / 10 / 25 MB)
-  3 - video → audio
-  4 - convert video format
-  5 - convert audio format
-  6 - convert PDF
-  7 - check installed dependencies
-  8 - update yt-dlp (if a site stops working)
-  0 - exit
+```powershell
+cargo build --release      # → target\release\SweiVideoTool.exe
 ```
 
-- Downloads are saved to `Downloads/SweiVideoTool`.
-- Conversions are saved next to the original file. Nothing is ever overwritten.
-- To pick a file, drag it into the terminal window and press Enter.
+Or double-click `rodar.bat`, which builds the first time and then runs the app.
 
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| A site stopped working | Update yt-dlp: option 8 (official binary), `winget upgrade yt-dlp.yt-dlp`, `brew upgrade yt-dlp` or `pipx upgrade yt-dlp` |
-| Login required (Instagram, X, age-restricted) | Pick the browser-cookies option. Firefox works best; Chrome/Edge on Windows usually block cookie access |
-| `'yt-dlp' is not installed` | Install it (see [Requirements](#requirements)) and reopen the terminal |
-| Netflix, Prime, Disney+ won't download | They use DRM; not supported |
-
-## Project structure
+**Structure:**
 
 ```
 src/
@@ -120,4 +155,8 @@ src/
   ui.rs        colors, menus and input
 ```
 
-Run the tests with `cargo test`.
+Tests: `cargo test`
+
+</details>
+
+<p align="center">Made to save editors some time.</p>
