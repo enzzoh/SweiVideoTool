@@ -90,11 +90,28 @@ const DEPENDENCIES: [(&str, &str, &str, &str, bool); 8] = [
     ),
 ];
 
+fn resolve(bin: &str) -> &str {
+    if bin == "magick" {
+        magick_bin()
+    } else {
+        bin
+    }
+}
+
+/// Essential programs that aren't installed, for the warning on the main screen.
+fn missing_essentials() -> Vec<&'static str> {
+    DEPENDENCIES
+        .iter()
+        .filter(|d| !d.4 && find(d.0).is_none())
+        .map(|d| d.0)
+        .collect()
+}
+
 fn status() -> Res<Option<PathBuf>> {
     header("dependencies");
     let mut missing: Vec<(&str, &str, bool)> = Vec::new();
     for (bin, what, winget, brew, pdf) in DEPENDENCIES {
-        let bin = if bin == "magick" { magick_bin() } else { bin };
+        let bin = resolve(bin);
         if find(bin).is_some() {
             println!("  {GREEN}[ok]{RESET}      {bin:<10} {DIM}{what}{RESET}");
         } else {
@@ -161,7 +178,19 @@ fn update() -> Res<Option<PathBuf>> {
 
 fn main() {
     enable_ansi();
-    while let Some(op) = menu("what do you want to do?", &MENU, "exit") {
+    loop {
+        let missing = missing_essentials();
+        let title = if missing.is_empty() {
+            "what do you want to do?".to_string()
+        } else {
+            format!(
+                "what do you want to do?\n  {RED}missing: {} → use option 7 to install{RESET}",
+                missing.join(", ")
+            )
+        };
+        let Some(op) = menu(&title, &MENU, "exit") else {
+            break;
+        };
         let result = match op {
             0 => download::run_menu(),
             1 => compress_local(),

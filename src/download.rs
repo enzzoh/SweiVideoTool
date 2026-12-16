@@ -104,6 +104,11 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
         match fmt {
             // these containers take the original streams, so a fast remux is enough
             "mp4" | "mkv" | "mov" if size.is_none() => {
+                if fmt != "mkv" {
+                    // YouTube's best streams are AV1/VP9 + Opus, which Windows' players can't open
+                    // inside an mp4; prefer H.264 + AAC so the file plays everywhere
+                    c.args(["-S", "vcodec:h264,acodec:aac"]);
+                }
                 c.args(["--remux-video", fmt]);
             }
             // will be re-encoded anyway, no point downloading 4K
@@ -128,7 +133,12 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
             .collect();
         files.sort();
         if files.is_empty() {
-            return Err("nothing was downloaded".to_string());
+            return Err(if thumbnail {
+                "this link has no thumbnail"
+            } else {
+                "nothing was downloaded"
+            }
+            .to_string());
         }
         let mut last = None;
         for f in &files {
