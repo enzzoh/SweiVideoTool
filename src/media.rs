@@ -14,6 +14,17 @@ fn probe(input: &Path, args: &[&str]) -> Res<String> {
         .arg(input)
         .output()
         .map_err(|e| e.to_string())?;
+    // without this, an unreadable file looks like "no video"/"no audio" instead of the real reason
+    if !o.status.success() {
+        let why = String::from_utf8_lossy(&o.stderr);
+        // ffprobe prefixes the path ("C:\\x.mp4: Invalid data..."); keep just the reason
+        let why = why
+            .lines()
+            .last()
+            .and_then(|l| l.rsplit(": ").next())
+            .unwrap_or("unknown error");
+        return Err(format!("couldn't read this file ({})", why.trim()));
+    }
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 

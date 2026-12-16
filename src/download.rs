@@ -74,8 +74,14 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     let dir = download_dir();
     // download into an empty temp folder: whatever ends up there is the result,
     // and we never touch files the user already has
-    let work = dir.join(format!(".tmp-{}", std::process::id()));
-    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // a fresh, never-reused folder: leftovers from an interrupted run (same PID reused later)
+    // must never be mistaken for this download, so create_dir fails instead of reusing one
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let work = dir.join(format!(".tmp-{}-{nanos}", std::process::id()));
+    fs::create_dir(&work).map_err(|e| format!("couldn't create a temp folder: {e}"))?;
 
     let mut c = cmd("yt-dlp")?;
     c.args([
