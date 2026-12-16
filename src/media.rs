@@ -3,8 +3,10 @@ use crate::ui::{menu, CYAN, GREEN, RED, RESET};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Tamanhos-alvo oferecidos nos menus de compressão (limites comuns de Discord e afins).
+/// Target sizes offered in the compression menus (common Discord-style upload limits).
 pub const SIZE_PRESETS_MB: [f64; 3] = [25.0, 10.0, 8.0];
+pub const VIDEO_FORMATS: [&str; 6] = ["mp4", "mkv", "webm", "mov", "avi", "gif"];
+pub const AUDIO_FORMATS: [&str; 6] = ["mp3", "m4a", "wav", "flac", "ogg", "opus"];
 
 fn probe(input: &Path, args: &[&str]) -> Res<String> {
     let o = cmd("ffprobe")?
@@ -25,8 +27,8 @@ fn has_stream(input: &Path, kind: &str) -> Res<bool> {
     .is_empty())
 }
 
-/// Comprime pra caber em `mb` megabytes com x264 em 2 passadas.
-/// Se o resultado passar do limite, reduz o bitrate e tenta de novo (até 4 vezes).
+/// Compresses to fit in `mb` megabytes using two-pass x264.
+/// If the result is still too big, lowers the bitrate and retries (up to 4 times).
 pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     let limit = (mb * 1024.0 * 1024.0) as u64;
     let size = fs::metadata(input).map_err(|e| e.to_string())?.len();
@@ -43,15 +45,15 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
         ],
     )?;
     if size <= limit && is_mp4 && codec.starts_with("h264") {
-        println!("{GREEN}já cabe em {mb}MB, não precisa comprimir{RESET}");
+        println!("{GREEN}already under {mb} MB, no compression needed{RESET}");
         return Ok(input.to_path_buf());
     }
     if !has_stream(input, "v:0")? {
-        return Err("esse arquivo não tem vídeo".into());
+        return Err("this file has no video".into());
     }
     let dur: f64 = probe(input, &["-show_entries", "format=duration"])?
         .parse()
-        .map_err(|_| "não consegui ler a duração do vídeo".to_string())?;
+        .map_err(|_| "couldn't read the video duration".to_string())?;
     let audio = has_stream(input, "a:0")?;
     let out = output_for(input, &format!("_{mb}mb"), "mp4");
     let log = std::env::temp_dir().join(format!("SweiVideoTool-{}", std::process::id()));
@@ -62,15 +64,15 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     let result = (|| {
         for attempt in 1..=4 {
             let total_k = budget * 8.0 / dur / 1000.0;
-            let audio_k = if !audio {
-                0.0
-            } else {
+            let audio_k = if audio {
                 (total_k * 0.15).clamp(24.0, 128.0).floor()
+            } else {
+                0.0
             };
             let video_k = (total_k - audio_k).floor();
             if video_k < 20.0 {
                 return Err(format!(
-                    "vídeo longo demais pra caber em {mb}MB, tenta um limite maior"
+                    "video is too long to fit in {mb} MB, try a bigger limit"
                 ));
             }
             let h = match video_k as u32 {
@@ -80,11 +82,11 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
                 1000..=2499 => 720,
                 _ => 1080,
             };
-            // limita o lado menor, então funciona com vídeo vertical também
+            // caps the shorter side, so vertical videos work too
             let vf = format!(
                 "scale=w='if(gt(iw,ih),-2,min({h},trunc(iw/2)*2))':h='if(gt(iw,ih),min({h},trunc(ih/2)*2),-2)'"
             );
-            println!("{CYAN}comprimindo (tentativa {attempt}) → {h}p, {video_k}k vídeo, {audio_k}k áudio{RESET}");
+            println!("{CYAN}compressing (attempt {attempt}) → {h}p, {video_k}k video, {audio_k}k audio{RESET}");
             for pass in ["1", "2"] {
                 let mut c = ffmpeg()?;
                 c.arg("-i").arg(input);
@@ -129,10 +131,10 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
             if got <= limit {
                 return Ok(out.clone());
             }
-            println!("{RED}passou do limite, tentando de novo...{RESET}");
+            println!("{RED}over the limit, retrying...{RESET}");
             budget *= limit as f64 / got as f64 * 0.92;
         }
-        Err(format!("não consegui chegar em {mb}MB"))
+        Err(format!("couldn't get it under {mb} MB"))
     })();
     fs::remove_dir_all(&log).ok();
     if result.is_err() {
@@ -141,8 +143,40 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     result
 }
 
-fn convert_with(input: &Path, ext: &str, args: &[&str]) -> Res<PathBuf> {
-    let out = output_for(input, "", ext);
+/// Converts `input` to `fmt` (one of VIDEO_FORMATS or AUDIO_FORMATS), next to the original.
+pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
+    const EVEN: &str = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+    let (needs, args): (&str, &[&str]) = match fmt {
+        "mp3" => ("a:0", &["-vn", "-c:a", "libmp3lame", "-q:a", "0"]),
+        "m4a" => ("a:0", &["-vn", "-c:a", "aac", "-b:a", "256k"]),
+        "wav" => ("a:0", &["-vn", "-c:a", "pcm_s16le"]),
+        "flac" => ("a:0", &["-vn", "-c:a", "flac"]),
+        "ogg" => ("a:0", &["-vn", "-c:a", "libvorbis", "-q:a", "6"]),
+        "opus" => ("a:0", &["-vn", "-c:a", "libopus", "-b:a", "160k"]),
+        "mp4" | "mov" | "mkv" => (
+            "v:0",
+            &["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-vf", EVEN, "-c:a", "aac", "-b:a", "192k"],
+        ),
+        "webm" => (
+            "v:0",
+            &["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus"],
+        ),
+        "avi" => ("v:0", &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "2"]),
+        "gif" => (
+            "v:0",
+            &["-vf", "fps=15,scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"],
+        ),
+        _ => return Err(format!("unsupported format: {fmt}")),
+    };
+    if !has_stream(input, needs)? {
+        return Err(if needs == "v:0" {
+            "this file has no video"
+        } else {
+            "this file has no audio"
+        }
+        .into());
+    }
+    let out = output_for(input, "", fmt);
     let mut c = ffmpeg()?;
     c.arg("-i").arg(input).args(args).arg(&out);
     if let Err(e) = run(&mut c) {
@@ -152,39 +186,10 @@ fn convert_with(input: &Path, ext: &str, args: &[&str]) -> Res<PathBuf> {
     Ok(out)
 }
 
-pub fn to_audio(input: &Path) -> Res<Option<PathBuf>> {
-    let fmts = ["mp3", "m4a", "wav", "flac", "ogg", "opus"];
-    let Some(i) = menu("formato de áudio", &fmts, "voltar") else {
+/// Asks for a format from `formats` and converts `input` to it.
+pub fn convert_menu(input: &Path, title: &str, formats: &[&str]) -> Res<Option<PathBuf>> {
+    let Some(i) = menu(title, formats, "back") else {
         return Ok(None);
     };
-    if !has_stream(input, "a:0")? {
-        return Err("esse arquivo não tem áudio".into());
-    }
-    let args: &[&str] = match fmts[i] {
-        "mp3" => &["-vn", "-c:a", "libmp3lame", "-q:a", "0"],
-        "m4a" => &["-vn", "-c:a", "aac", "-b:a", "256k"],
-        "wav" => &["-vn", "-c:a", "pcm_s16le"],
-        "flac" => &["-vn", "-c:a", "flac"],
-        "ogg" => &["-vn", "-c:a", "libvorbis", "-q:a", "6"],
-        _ => &["-vn", "-c:a", "libopus", "-b:a", "160k"],
-    };
-    convert_with(input, fmts[i], args).map(Some)
-}
-
-pub fn to_video(input: &Path) -> Res<Option<PathBuf>> {
-    let fmts = ["mp4", "mkv", "webm", "mov", "avi", "gif"];
-    let Some(i) = menu("formato de vídeo", &fmts, "voltar") else {
-        return Ok(None);
-    };
-    if !has_stream(input, "v:0")? {
-        return Err("esse arquivo não tem vídeo".into());
-    }
-    const EVEN: &str = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
-    let args: &[&str] = match fmts[i] {
-        "mp4" | "mov" | "mkv" => &["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-vf", EVEN, "-c:a", "aac", "-b:a", "192k"],
-        "webm" => &["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus"],
-        "avi" => &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "2"],
-        _ => &["-vf", "fps=15,scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"],
-    };
-    convert_with(input, fmts[i], args).map(Some)
+    convert(input, formats[i]).map(Some)
 }

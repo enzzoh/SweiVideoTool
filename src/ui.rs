@@ -7,7 +7,7 @@ pub const CYAN: &str = "\x1b[96m";
 pub const DIM: &str = "\x1b[90m";
 pub const RESET: &str = "\x1b[0m";
 
-/// Liga cores ANSI e UTF-8 no console do Windows.
+/// Enables ANSI colors and UTF-8 in the Windows console.
 #[cfg(windows)]
 pub fn enable_ansi() {
     #[link(name = "kernel32")]
@@ -52,7 +52,7 @@ pub fn ask(prompt: &str) -> String {
     }
 }
 
-/// Mostra um menu numerado. Devolve o índice escolhido, ou `None` se digitar 0.
+/// Shows a numbered menu. Returns the chosen index, or `None` if the user types 0.
 pub fn menu(title: &str, items: &[&str], zero: &str) -> Option<usize> {
     header(title);
     loop {
@@ -60,18 +60,18 @@ pub fn menu(title: &str, items: &[&str], zero: &str) -> Option<usize> {
             println!("  {GREEN}{}{RESET} - {it}", i + 1);
         }
         println!("  {RED}0{RESET} - {zero}\n");
-        match ask("opção").parse::<usize>() {
+        match ask("option").parse::<usize>() {
             Ok(0) => return None,
             Ok(n) if n <= items.len() => return Some(n - 1),
-            _ => println!("{RED}opção inválida{RESET}\n"),
+            _ => println!("{RED}invalid option{RESET}\n"),
         }
     }
 }
 
-/// Normaliza um caminho arrastado pro terminal (aspas, `& '...'` do PowerShell, `\\ ` do bash).
+/// Cleans up a path dragged into the terminal (quotes, PowerShell's `& '...'`, bash's `\\ `).
 pub fn clean_path(raw: &str) -> PathBuf {
     let mut s = raw.trim();
-    // PowerShell cola arquivos arrastados como: & 'C:\...'
+    // PowerShell pastes dragged files as: & 'C:\...'
     s = s.strip_prefix("& ").unwrap_or(s).trim();
     let s = s.trim_matches(|c| c == '"' || c == '\'');
     let s = if cfg!(windows) {
@@ -84,13 +84,13 @@ pub fn clean_path(raw: &str) -> PathBuf {
 
 pub fn ask_file() -> Option<PathBuf> {
     loop {
-        let raw = ask("arraste o arquivo pra cá, ou 0 pra voltar");
+        let raw = ask("drag the file here, or 0 to go back");
         if raw == "0" {
             return None;
         }
         let p = clean_path(&raw);
         match p.canonicalize() {
-            // canonicalize no Windows devolve \\?\, que alguns programas não aceitam
+            // canonicalize on Windows returns \\?\ paths, which some programs reject
             Ok(abs) if abs.is_file() => {
                 return Some(if cfg!(windows) {
                     std::path::absolute(&p).unwrap_or(p)
@@ -98,16 +98,16 @@ pub fn ask_file() -> Option<PathBuf> {
                     abs
                 })
             }
-            _ => println!("{RED}arquivo não encontrado: {}{RESET}", p.display()),
+            _ => println!("{RED}file not found: {}{RESET}", p.display()),
         }
     }
 }
 
 pub fn ask_mb() -> f64 {
     loop {
-        match ask("quantos MB?").replace(',', ".").parse::<f64>() {
+        match ask("how many MB?").replace(',', ".").parse::<f64>() {
             Ok(n) if n.is_finite() && n >= 1.0 => return n,
-            _ => println!("{RED}digita um número (mínimo 1){RESET}"),
+            _ => println!("{RED}type a number (minimum 1){RESET}"),
         }
     }
 }

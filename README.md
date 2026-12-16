@@ -1,23 +1,40 @@
 # SweiVideoTool
 
-Terminal app written in Rust: downloads videos, compresses them (8/10/25 MB), extracts audio and converts video, audio and PDF files.
-Under the hood it uses yt-dlp (the download engine, 1000+ sites) and ffmpeg.
+A small terminal app for downloading and converting media, written in Rust.
 
-## Windows
+- Download videos from YouTube, TikTok, Instagram, X, Reddit and [1000+ other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
+- Save them as **mp4, mkv, webm, mov, gif, mp3, m4a, wav, flac, opus** or grab the **thumbnail** as jpg/png
+- Compress videos to fit upload limits (**8 / 10 / 25 MB** or a custom size)
+- Convert local video, audio and PDF files
 
-**1. Install the dependencies** (open PowerShell and paste):
+It's a front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org), which do the heavy lifting.
+
+## Requirements
+
+SweiVideoTool doesn't ship these programs, so install them first:
+
+| Program | Needed for | Required? |
+|---|---|---|
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | downloading | yes |
+| [FFmpeg](https://ffmpeg.org) (includes ffprobe) | converting and compressing | yes |
+| [Deno](https://deno.com) | YouTube downloads | for YouTube |
+| [Poppler](https://poppler.freedesktop.org) | PDF → image / text | PDF menu only |
+| [ImageMagick](https://imagemagick.org) | images → PDF | PDF menu only |
+| [LibreOffice](https://www.libreoffice.org) | Word / PowerPoint / Excel → PDF | PDF menu only |
+
+Inside the app, option **7** shows which ones it can find.
+
+### Windows
+
+Open PowerShell and run **one line at a time**:
 
 ```powershell
-winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install yt-dlp.yt-dlp
 winget install Gyan.FFmpeg
 winget install DenoLand.Deno
 ```
 
-BuildTools is the compiler Rust needs (it's a large download). Deno is what yt-dlp uses for YouTube.
-
-Only needed for the PDF menu:
+Optional, for the PDF menu:
 
 ```powershell
 winget install oschwartz10612.Poppler
@@ -25,65 +42,82 @@ winget install ImageMagick.ImageMagick
 winget install TheDocumentFoundation.LibreOffice
 ```
 
-**2. Close and reopen the terminal** (so it picks up the new programs).
+Then **close and reopen the terminal** so it finds the new programs.
 
-**3. Double-click `rodar.bat`.** The first run compiles the app; after that it opens right away.
-
-## Linux
+### Linux (Debian/Ubuntu)
 
 ```bash
-# Debian/Ubuntu (Rust: https://rustup.rs)
-sudo apt install ffmpeg poppler-utils imagemagick libreoffice pipx
-pipx install "yt-dlp[default]"    # also install deno: https://deno.com
-cargo run --release
+sudo apt install ffmpeg pipx
+pipx install "yt-dlp[default]"
+curl -fsSL https://deno.land/install.sh | sh
+sudo apt install poppler-utils imagemagick libreoffice   # optional, PDF menu
 ```
 
-## macOS
+### macOS
 
 ```bash
-brew install rust yt-dlp ffmpeg deno poppler imagemagick
-brew install --cask libreoffice
-cargo run --release
+brew install yt-dlp ffmpeg deno
+brew install poppler imagemagick && brew install --cask libreoffice   # optional, PDF menu
 ```
+
+## Installation
+
+**Windows:** download `SweiVideoTool.exe` from [Releases](https://github.com/enzzoh/SweiVideoTool/releases) and run it.
+
+**Build from source** (any OS, needs [Rust](https://rustup.rs)):
+
+```bash
+git clone https://github.com/enzzoh/SweiVideoTool
+cd SweiVideoTool
+cargo build --release      # output: target/release/SweiVideoTool(.exe)
+```
+
+On Windows, Rust also needs the C++ build tools:
+
+```powershell
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+After that, double-clicking `rodar.bat` builds (first time only) and starts the app.
 
 ## Usage
-
-The interface is in Portuguese:
 
 ```
   1 - download video (youtube, tiktok, insta, x, reddit...)
   2 - compress a local video (8 / 10 / 25 MB)
-  3 - video → audio             (mp3 m4a wav flac ogg opus)
-  4 - convert video format      (mp4 mkv webm mov avi gif)
-  5 - convert audio format      (mp3 m4a wav flac ogg opus)
-  6 - convert PDF               (→ png, jpg, txt / images → pdf / office → pdf)
+  3 - video → audio
+  4 - convert video format
+  5 - convert audio format
+  6 - convert PDF
   7 - check installed dependencies
-  8 - update yt-dlp
+  8 - update yt-dlp (if a site stops working)
   0 - exit
 ```
 
-- Downloads go to `Downloads/SweiVideoTool`.
-- Conversions are saved next to the original file and never overwrite anything.
+- Downloads are saved to `Downloads/SweiVideoTool`.
+- Conversions are saved next to the original file. Nothing is ever overwritten.
 - To pick a file, drag it into the terminal window and press Enter.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| A site stopped working | Update yt-dlp: option 8 (official binary), `winget upgrade yt-dlp.yt-dlp`, `brew upgrade yt-dlp` or `pipx upgrade yt-dlp` |
+| Login required (Instagram, X, age-restricted) | Pick the browser-cookies option. Firefox works best; Chrome/Edge on Windows usually block cookie access |
+| `'yt-dlp' is not installed` | Install it (see [Requirements](#requirements)) and reopen the terminal |
+| Netflix, Prime, Disney+ won't download | They use DRM; not supported |
 
 ## Project structure
 
 ```
 src/
-  main.rs      main menu and option dispatch
-  download.rs  downloading via yt-dlp (+ optional compression)
-  media.rs     compression and conversion with ffmpeg
-  pdf.rs       PDF conversions (poppler, ImageMagick, LibreOffice)
-  tools.rs     locating/running external programs, output paths
-  ui.rs        colors, menus and input handling
+  main.rs      main menu
+  download.rs  downloading via yt-dlp, then convert/compress
+  media.rs     compression and format conversion with FFmpeg
+  pdf.rs       PDF conversions (Poppler, ImageMagick, LibreOffice)
+  tools.rs     finding/running external programs, safe output paths
+  ui.rs        colors, menus and input
 ```
 
-Tests: `cargo test`.
-
-## Troubleshooting
-
-- **A site stopped working:** update yt-dlp. Option 8 works if it was installed from the official binary;
-  if you used winget, run `winget upgrade yt-dlp.yt-dlp` (brew: `brew upgrade yt-dlp`, pipx: `pipx upgrade yt-dlp`).
-- **Login required (Instagram, X, age-restricted videos):** choose the browser-cookies option. Firefox works best;
-  Chrome/Edge on Windows usually block cookie access.
-- **Netflix, Prime, Disney+ etc. won't download:** they use DRM.
+Run the tests with `cargo test`.

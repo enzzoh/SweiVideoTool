@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Erros viram mensagem pro usuário; num CLI desse tamanho não precisa de tipo próprio.
+/// Errors are user-facing messages; a CLI this size doesn't need its own error type.
 pub type Res<T> = Result<T, String>;
 
-/// Procura o programa ao lado do executável, no PATH e em pastas de instalação conhecidas.
+/// Looks for a program next to the executable, in PATH and in known install folders.
 pub fn find(name: &str) -> Option<PathBuf> {
     let file = if cfg!(windows) {
         format!("{name}.exe")
@@ -34,22 +34,20 @@ pub fn find(name: &str) -> Option<PathBuf> {
 pub fn cmd(name: &str) -> Res<Command> {
     find(name)
         .map(Command::new)
-        .ok_or_else(|| format!("'{name}' não está instalado (veja o README.md)"))
+        .ok_or_else(|| format!("'{name}' is not installed (see README.md)"))
 }
 
 pub fn run(c: &mut Command) -> Res<()> {
-    let s = c
-        .status()
-        .map_err(|e| format!("não consegui executar: {e}"))?;
+    let s = c.status().map_err(|e| format!("failed to run: {e}"))?;
     if s.success() {
         Ok(())
     } else {
-        Err(format!("o programa terminou com erro ({s})"))
+        Err(format!("the program exited with an error ({s})"))
     }
 }
 
-/// Nome do ImageMagick: `magick` (v7) ou `convert` (v6).
-/// No Windows sempre `magick`: lá existe um convert.exe do sistema que NÃO é o ImageMagick.
+/// ImageMagick binary name: `magick` (v7) or `convert` (v6).
+/// Always `magick` on Windows: it ships a system convert.exe that is NOT ImageMagick.
 pub fn magick_bin() -> &'static str {
     if cfg!(windows) || find("magick").is_some() {
         "magick"
@@ -71,7 +69,7 @@ pub fn ffmpeg() -> Res<Command> {
     Ok(c)
 }
 
-/// Caminho de saída ao lado de `input` que nunca sobrescreve um arquivo existente.
+/// Output path next to `input` that never overwrites an existing file.
 pub fn output_for(input: &Path, suffix: &str, ext: &str) -> PathBuf {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let dir = input.parent().unwrap_or(Path::new("."));
@@ -108,10 +106,7 @@ mod tests {
             output_for(&input, "_8mb", "mp4"),
             dir.join("clip.v2_8mb_2.mp4")
         );
-        assert_eq!(
-            output_for(&input, "_paginas", ""),
-            dir.join("clip.v2_paginas")
-        );
+        assert_eq!(output_for(&input, "_pages", ""), dir.join("clip.v2_pages"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }
