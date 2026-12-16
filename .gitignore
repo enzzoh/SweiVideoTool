@@ -10,3 +10,6 @@
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Local test runs (big video files)
+/test-results
