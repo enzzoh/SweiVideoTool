@@ -58,7 +58,9 @@ When it's done, **close PowerShell**.
 
 Grab `SweiVideoTool.exe` from the [**Releases page**](https://github.com/enzzoh/SweiVideoTool/releases) and double-click it. That's it!
 
-> **Shortcut:** you can skip step 1. Open the app, choose option **7**, and it shows what's missing and installs it for you (Windows and macOS).
+> **Windows says "Windows protected your PC"?** That's normal for small apps without a paid signature. Click **More info** → **Run anyway**.
+
+> **Shortcut:** you can skip step 1. If something is missing, the app tells you right on the main screen. Choose option **7** and it installs it for you (Windows and macOS).
 
 ## How to use
 
@@ -79,6 +81,8 @@ Just type the number of what you want and press Enter:
 - **To pick a file**, just drag it into the window and press Enter.
 - **Downloads** go to your `Downloads/SweiVideoTool` folder.
 - **Converted files** are saved right next to the original.
+- **Compressing:** just type the size you want in MB, like `8`, `10` or `25`.
+- **mp4 downloads** use H.264, so they play everywhere (up to 1080p on YouTube). Want 4K? Pick **mkv** and open it with [VLC](https://www.videolan.org/vlc/).
 
 ## Something went wrong?
 
@@ -87,6 +91,8 @@ Just type the number of what you want and press Enter:
 | A site stopped downloading | Sites change often. Use option **8** to update, or run `winget upgrade yt-dlp.yt-dlp` |
 | It says I need to log in (Instagram, X, age-restricted videos) | Choose the "yes, firefox" option when asked about login. Firefox works best |
 | It says something "is not installed" | Install it with the commands above, then reopen the app |
+| A downloaded video won't open | Pick **mp4** when downloading, or play it with [VLC](https://www.videolan.org/vlc/) |
+| `cargo build` says "Access denied" | Close SweiVideoTool first, then build again |
 | Netflix, Prime Video, Disney+ won't download | Those are copy-protected, so it's not possible |
 
 ---
