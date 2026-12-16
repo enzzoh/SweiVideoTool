@@ -3,8 +3,6 @@ use crate::ui::{menu, CYAN, GREEN, RED, RESET};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Target sizes offered in the compression menus (common Discord-style upload limits).
-pub const SIZE_PRESETS_MB: [f64; 3] = [25.0, 10.0, 8.0];
 pub const VIDEO_FORMATS: [&str; 6] = ["mp4", "mkv", "webm", "mov", "avi", "gif"];
 pub const AUDIO_FORMATS: [&str; 6] = ["mp3", "m4a", "wav", "flac", "ogg", "opus"];
 
@@ -90,15 +88,26 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
             for pass in ["1", "2"] {
                 let mut c = ffmpeg()?;
                 c.arg("-i").arg(input);
+                // vfr drops duplicate timestamps from screen/game captures (the "non monotonic dts" errors)
                 c.args([
-                    "-map", "0:v:0", "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p",
+                    "-map",
+                    "0:v:0",
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-fps_mode",
+                    "vfr",
                 ]);
                 c.args([
                     "-vf",
                     &vf,
                     "-b:v",
                     &format!("{video_k}k"),
-                    "-pass",
+                    // video only: a plain -pass also makes the aac encoder look for a pass log
+                    "-pass:v",
                     pass,
                     "-passlogfile",
                 ]);

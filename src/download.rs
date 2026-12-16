@@ -1,4 +1,4 @@
-use crate::media::{self, AUDIO_FORMATS, SIZE_PRESETS_MB};
+use crate::media::{self, AUDIO_FORMATS};
 use crate::tools::{cmd, output_for, run, Res};
 use crate::ui::{ask, ask_mb, header, menu};
 use std::fs;
@@ -45,17 +45,15 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     let size = if fmt == "mp4" {
         let items = [
             "original quality (best)",
-            "25 MB",
-            "10 MB",
-            "8 MB",
-            "custom size",
+            "compress to a size (8 / 10 / 25 MB...)",
         ];
-        let Some(q) = menu("quality", &items, "back") else {
-            return Ok(None);
-        };
-        match q {
-            0 => None,
-            i => Some(SIZE_PRESETS_MB.get(i - 1).copied().unwrap_or_else(ask_mb)),
+        match menu("quality", &items, "back") {
+            None => return Ok(None),
+            Some(0) => None,
+            Some(_) => match ask_mb() {
+                Some(mb) => Some(mb),
+                None => return Ok(None),
+            },
         }
     } else {
         None
@@ -121,6 +119,8 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     println!();
     let status = run(&mut c);
     let result = (|| {
+        // a failed run can leave .part fragments behind; never treat those as a result
+        status?;
         let mut files: Vec<PathBuf> = fs::read_dir(&work)
             .map_err(|e| e.to_string())?
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -128,7 +128,6 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
             .collect();
         files.sort();
         if files.is_empty() {
-            status?;
             return Err("nothing was downloaded".to_string());
         }
         let mut last = None;

@@ -4,10 +4,10 @@ mod pdf;
 mod tools;
 mod ui;
 
-use media::{AUDIO_FORMATS, SIZE_PRESETS_MB, VIDEO_FORMATS};
+use media::{AUDIO_FORMATS, VIDEO_FORMATS};
 use std::path::PathBuf;
 use tools::{cmd, find, magick_bin, run, Res};
-use ui::{ask, ask_file, ask_mb, enable_ansi, header, menu, DIM, GREEN, RED, RESET};
+use ui::{ask, ask_file, ask_mb, enable_ansi, header, menu, CYAN, DIM, GREEN, RED, RESET};
 
 const MENU: [&str; 8] = [
     "download video (youtube, tiktok, insta, x, reddit...)",
@@ -16,16 +16,13 @@ const MENU: [&str; 8] = [
     "convert video format",
     "convert audio format",
     "convert PDF",
-    "check installed dependencies",
+    "check / install dependencies",
     "update yt-dlp (if a site stops working)",
 ];
 
 fn compress_local() -> Res<Option<PathBuf>> {
-    let items = ["25 MB", "10 MB", "8 MB", "custom size"];
-    let Some(q) = menu("compress video", &items, "back") else {
-        return Ok(None);
-    };
-    let mb = SIZE_PRESETS_MB.get(q).copied().unwrap_or_else(ask_mb);
+    header("compress video");
+    let Some(mb) = ask_mb() else { return Ok(None) };
     let Some(f) = ask_file() else { return Ok(None) };
     media::compress(&f, mb).map(Some)
 }
@@ -39,23 +36,120 @@ fn convert_file(title: &str, formats: &[&str]) -> Res<Option<PathBuf>> {
     }
 }
 
+/// (program, what it's for, winget id, brew package, needed only for the PDF menu)
+const DEPENDENCIES: [(&str, &str, &str, &str, bool); 8] = [
+    (
+        "yt-dlp",
+        "download videos",
+        "yt-dlp.yt-dlp",
+        "yt-dlp",
+        false,
+    ),
+    (
+        "ffmpeg",
+        "convert / compress",
+        "Gyan.FFmpeg",
+        "ffmpeg",
+        false,
+    ),
+    ("ffprobe", "read video info", "Gyan.FFmpeg", "ffmpeg", false),
+    (
+        "deno",
+        "required for YouTube",
+        "DenoLand.Deno",
+        "deno",
+        false,
+    ),
+    (
+        "pdftoppm",
+        "PDF → image",
+        "oschwartz10612.Poppler",
+        "poppler",
+        true,
+    ),
+    (
+        "pdftotext",
+        "PDF → text",
+        "oschwartz10612.Poppler",
+        "poppler",
+        true,
+    ),
+    (
+        "magick",
+        "images → PDF",
+        "ImageMagick.ImageMagick",
+        "imagemagick",
+        true,
+    ),
+    (
+        "soffice",
+        "Office → PDF",
+        "TheDocumentFoundation.LibreOffice",
+        "--cask libreoffice",
+        true,
+    ),
+];
+
 fn status() -> Res<Option<PathBuf>> {
     header("dependencies");
-    for (bin, what) in [
-        ("yt-dlp", "download videos"),
-        ("ffmpeg", "convert / compress"),
-        ("ffprobe", "read video info"),
-        ("deno", "required for YouTube"),
-        ("pdftoppm", "PDF → image"),
-        ("pdftotext", "PDF → text"),
-        (magick_bin(), "images → PDF"),
-        ("soffice", "Office → PDF"),
-    ] {
-        match find(bin) {
-            Some(_) => println!("  {GREEN}[ok]{RESET}      {bin:<10} {DIM}{what}{RESET}"),
-            None => println!("  {RED}[missing]{RESET} {bin:<10} {DIM}{what}{RESET}"),
+    let mut missing: Vec<(&str, &str, bool)> = Vec::new();
+    for (bin, what, winget, brew, pdf) in DEPENDENCIES {
+        let bin = if bin == "magick" { magick_bin() } else { bin };
+        if find(bin).is_some() {
+            println!("  {GREEN}[ok]{RESET}      {bin:<10} {DIM}{what}{RESET}");
+        } else {
+            println!("  {RED}[missing]{RESET} {bin:<10} {DIM}{what}{RESET}");
+            // ffmpeg and ffprobe (and the two poppler tools) come from the same package
+            if !missing.iter().any(|m| m.0 == winget) {
+                missing.push((winget, brew, pdf));
+            }
         }
     }
+    if missing.is_empty() {
+        println!("\n{GREEN}everything is installed{RESET}");
+        return Ok(None);
+    }
+    let windows = cfg!(windows);
+    let manager = if windows { "winget" } else { "brew" };
+    if find(manager).is_none() {
+        println!("\n{DIM}install the missing programs by hand, see README.md{RESET}");
+        return Ok(None);
+    }
+    println!();
+    let items = [
+        "install the missing essentials",
+        "install everything missing (incl. PDF tools, LibreOffice is big)",
+    ];
+    let Some(choice) = menu("install dependencies", &items, "back") else {
+        return Ok(None);
+    };
+    for (winget, brew, pdf) in missing {
+        if pdf && choice == 0 {
+            continue;
+        }
+        let mut c = cmd(manager)?;
+        if windows {
+            c.args([
+                "install",
+                "--id",
+                winget,
+                "-e",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+            ]);
+        } else {
+            c.arg("install").args(brew.split(' '));
+        }
+        println!(
+            "\n{CYAN}installing {}...{RESET}",
+            if windows { winget } else { brew }
+        );
+        if let Err(e) = run(&mut c) {
+            println!("{RED}✘ {e}{RESET}");
+        }
+    }
+    // a running program never sees PATH changes made by an installer
+    println!("\n{GREEN}done. close and reopen SweiVideoTool so it finds the new programs{RESET}");
     Ok(None)
 }
 

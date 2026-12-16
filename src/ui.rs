@@ -103,18 +103,37 @@ pub fn ask_file() -> Option<PathBuf> {
     }
 }
 
-pub fn ask_mb() -> f64 {
+/// Asks for a target size in MB ("8", "8mb", "7,5" all work). `None` means go back (0).
+pub fn ask_mb() -> Option<f64> {
     loop {
-        match ask("how many MB?").replace(',', ".").parse::<f64>() {
-            Ok(n) if n.is_finite() && n >= 1.0 => return n,
-            _ => println!("{RED}type a number (minimum 1){RESET}"),
+        match parse_mb(&ask("target size in MB (e.g. 8, 10, 25), or 0 to go back")) {
+            Some(0.0) => return None,
+            Some(n) if n >= 1.0 => return Some(n),
+            _ => println!("{RED}type a number of MB (minimum 1){RESET}"),
         }
     }
 }
 
+fn parse_mb(s: &str) -> Option<f64> {
+    let s = s.trim().to_lowercase().replace(',', ".");
+    s.trim_end_matches("mb")
+        .trim()
+        .parse()
+        .ok()
+        .filter(|n: &f64| n.is_finite())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::clean_path;
+    use super::{clean_path, parse_mb};
+
+    #[test]
+    fn parse_mb_accepts_common_spellings() {
+        assert_eq!(parse_mb("8"), Some(8.0));
+        assert_eq!(parse_mb(" 8MB "), Some(8.0));
+        assert_eq!(parse_mb("7,5 mb"), Some(7.5));
+        assert_eq!(parse_mb("abc"), None);
+    }
     use std::path::PathBuf;
 
     #[test]

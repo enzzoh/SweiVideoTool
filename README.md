@@ -58,7 +58,7 @@ When it's done, **close PowerShell**.
 
 Grab `SweiVideoTool.exe` from the [**Releases page**](https://github.com/enzzoh/SweiVideoTool/releases) and double-click it. That's it!
 
-> Not sure everything is installed? Open the app and choose option **7**. It shows what's ready and what's missing.
+> **Shortcut:** you can skip step 1. Open the app, choose option **7**, and it shows what's missing and installs it for you (Windows and macOS).
 
 ## How to use
 
@@ -71,7 +71,7 @@ Just type the number of what you want and press Enter:
   4 - convert video format
   5 - convert audio format
   6 - convert PDF
-  7 - check what's installed
+  7 - check / install dependencies
   8 - update the downloader
   0 - exit
 ```
