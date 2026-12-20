@@ -55,6 +55,10 @@ pub fn ask(prompt: &str) -> String {
 /// Shows a numbered menu. Returns the chosen index, or `None` if the user types 0.
 pub fn menu(title: &str, items: &[&str], zero: &str) -> Option<usize> {
     header(title);
+    options(items, zero)
+}
+
+pub fn options(items: &[&str], zero: &str) -> Option<usize> {
     loop {
         for (i, it) in items.iter().enumerate() {
             println!("  {GREEN}{}{RESET} - {it}", i + 1);
@@ -130,7 +134,8 @@ pub fn ask_mb() -> Option<f64> {
 
 fn parse_mb(s: &str) -> Option<f64> {
     let s = s.trim().to_lowercase().replace(',', ".");
-    s.trim_end_matches("mb")
+    s.strip_suffix("mb")
+        .unwrap_or(&s)
         .trim()
         .parse()
         .ok()
@@ -147,6 +152,9 @@ mod tests {
         assert_eq!(parse_mb(" 8MB "), Some(8.0));
         assert_eq!(parse_mb("7,5 mb"), Some(7.5));
         assert_eq!(parse_mb("abc"), None);
+        assert_eq!(parse_mb("8mbmb"), None);
+        assert_eq!(parse_mb("NaN"), None);
+        assert_eq!(parse_mb("inf"), None);
     }
     use std::path::PathBuf;
 

@@ -71,19 +71,13 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     )
     .unwrap_or(0);
 
+    let mut c = cmd("yt-dlp")?;
     let dir = download_dir();
     // download into an empty temp folder: whatever ends up there is the result,
     // and we never touch files the user already has
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // a fresh, never-reused folder: leftovers from an interrupted run (same PID reused later)
-    // must never be mistaken for this download, so create_dir fails instead of reusing one
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let work = dir.join(format!(".tmp-{}-{nanos}", std::process::id()));
-    fs::create_dir(&work).map_err(|e| format!("couldn't create a temp folder: {e}"))?;
+    let work = crate::tools::temp_folder(&dir)?;
 
-    let mut c = cmd("yt-dlp")?;
     c.args([
         "--no-playlist",
         "--windows-filenames",
@@ -184,14 +178,19 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     } else {
         println!("{RED}leftover files are in {}{RESET}", work.display());
     }
-    Ok(last)
+    last.map(Some)
+        .ok_or_else(|| format!("couldn't move any files from {}", work.display()))
 }
 
 /// yt-dlp's in-progress files: `.part`, `.part-Frag3`, `.ytdl`, `.temp`.
 fn is_partial(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.starts_with("part") || e == "ytdl" || e == "temp")
+    // yt-dlp can insert .temp before the real extension during post-processing.
+    p.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with(".temp"))
+        || p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.starts_with("part") || e == "ytdl" || e == "temp")
 }
 
 #[cfg(test)]
@@ -204,6 +203,7 @@ mod tests {
         assert!(is_partial(Path::new("a.mp4.part")));
         assert!(is_partial(Path::new("a.mp4.part-Frag3")));
         assert!(is_partial(Path::new("a.mp4.ytdl")));
+        assert!(is_partial(Path::new("a.temp.mp4")));
         assert!(!is_partial(Path::new("a.mp4")));
     }
 }

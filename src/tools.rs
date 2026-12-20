@@ -69,6 +69,17 @@ pub fn ffmpeg() -> Res<Command> {
     Ok(c)
 }
 
+/// Never reuse a folder left by an interrupted process with the same PID.
+pub fn temp_folder(parent: &Path) -> Res<PathBuf> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let work = parent.join(format!(".swei-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&work).map_err(|e| format!("couldn't create a temp folder: {e}"))?;
+
+    Ok(work)
+}
+
 /// Output path next to `input` that never overwrites an existing file.
 pub fn output_for(input: &Path, suffix: &str, ext: &str) -> PathBuf {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();

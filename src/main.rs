@@ -137,11 +137,14 @@ fn status() -> Res<Option<PathBuf>> {
         "install the missing essentials",
         "install everything missing (incl. PDF tools, LibreOffice is big)",
     ];
-    let Some(choice) = menu("install dependencies", &items, "back") else {
+    let only_pdf = missing.iter().all(|m| m.2);
+    let choices = if only_pdf { &items[1..] } else { &items[..] };
+    let Some(choice) = ui::options(choices, "back") else {
         return Ok(None);
     };
+    let mut failed = false;
     for (winget, brew, pdf) in missing {
-        if pdf && choice == 0 {
+        if pdf && !only_pdf && choice == 0 {
             continue;
         }
         let mut c = cmd(manager)?;
@@ -162,8 +165,12 @@ fn status() -> Res<Option<PathBuf>> {
             if windows { winget } else { brew }
         );
         if let Err(e) = run(&mut c) {
+            failed = true;
             println!("{RED}✘ {e}{RESET}");
         }
+    }
+    if failed {
+        return Err("installation incomplete. reopen SweiVideoTool and check option 7".into());
     }
     // a running program never sees PATH changes made by an installer
     println!("\n{GREEN}done. close and reopen SweiVideoTool so it finds the new programs{RESET}");

@@ -147,7 +147,7 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 cargo build --release      # → target\release\SweiVideoTool.exe
 ```
 
-Or double-click `rodar.bat`, which builds the first time and then runs the app.
+Run `cargo run --release` to build and start the app.
 
 **Structure:**
 
@@ -161,7 +161,7 @@ src/
   ui.rs        colors, menus and input
 ```
 
-Tests: `cargo test`
+Run `cargo test` for unit tests. With FFmpeg and FFprobe installed, run `cargo test -- --include-ignored` to include media conversion tests.
 
 </details>
 

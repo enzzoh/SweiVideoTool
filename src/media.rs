@@ -48,25 +48,28 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
         input,
         &[
             "-select_streams",
-            "v:0",
+            "V:0",
             "-show_entries",
             "stream=codec_name",
         ],
     )?;
+    // Uppercase V excludes embedded album covers and thumbnails.
+    if codec.is_empty() {
+        return Err("this file has no video".into());
+    }
     if size <= limit && is_mp4 && codec.starts_with("h264") {
         println!("{GREEN}already under {mb} MB, no compression needed{RESET}");
         return Ok(input.to_path_buf());
     }
-    if !has_stream(input, "v:0")? {
-        return Err("this file has no video".into());
-    }
     let dur: f64 = probe(input, &["-show_entries", "format=duration"])?
         .parse()
         .map_err(|_| "couldn't read the video duration".to_string())?;
+    if !dur.is_finite() || dur <= 0.0 {
+        return Err("invalid video duration".into());
+    }
     let audio = has_stream(input, "a:0")?;
     let out = output_for(input, &format!("_{mb}mb"), "mp4");
-    let log = std::env::temp_dir().join(format!("SweiVideoTool-{}", std::process::id()));
-    fs::create_dir_all(&log).map_err(|e| e.to_string())?;
+    let log = crate::tools::temp_folder(&std::env::temp_dir())?;
     let passlog = log.join("pass");
 
     let mut budget = limit as f64 * 0.94;
@@ -102,7 +105,7 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
                 // vfr drops duplicate timestamps from screen/game captures (the "non monotonic dts" errors)
                 c.args([
                     "-map",
-                    "0:v:0",
+                    "0:V:0",
                     "-c:v",
                     "libx264",
                     "-preset",
@@ -174,22 +177,22 @@ pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
         "ogg" => ("a:0", &["-vn", "-c:a", "libvorbis", "-q:a", "6"]),
         "opus" => ("a:0", &["-vn", "-c:a", "libopus", "-b:a", "160k"]),
         "mp4" | "mov" | "mkv" => (
-            "v:0",
+            "V:0",
             &["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-vf", EVEN, "-c:a", "aac", "-b:a", "192k"],
         ),
         "webm" => (
-            "v:0",
+            "V:0",
             &["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus"],
         ),
-        "avi" => ("v:0", &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "2"]),
+        "avi" => ("V:0", &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "2"]),
         "gif" => (
-            "v:0",
+            "V:0",
             &["-vf", "fps=15,scale='min(480,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"],
         ),
         _ => return Err(format!("unsupported format: {fmt}")),
     };
     if !has_stream(input, needs)? {
-        return Err(if needs == "v:0" {
+        return Err(if needs == "V:0" {
             "this file has no video"
         } else {
             "this file has no audio"
@@ -198,7 +201,14 @@ pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
     }
     let out = output_for(input, "", fmt);
     let mut c = ffmpeg()?;
-    c.arg("-i").arg(input).args(args).arg(&out);
+    c.arg("-i").arg(input);
+    if needs == "V:0" {
+        c.args(["-map", "0:V:0"]);
+        if fmt != "gif" {
+            c.args(["-map", "0:a:0?"]);
+        }
+    }
+    c.args(args).arg(&out);
     if let Err(e) = run(&mut c) {
         fs::remove_file(&out).ok();
         return Err(e);
@@ -216,9 +226,13 @@ pub fn remux_or_convert(input: &Path, fmt: &str) -> Res<PathBuf> {
             &["-select_streams", sel, "-show_entries", "stream=codec_name"],
         )
     };
+    let video = codec("V:0")?;
+    if video.is_empty() {
+        return Err("this file has no video".into());
+    }
     let copy_ok = fmt == "mkv" || {
         let audio = codec("a:0")?;
-        codec("v:0")? == "h264" && ["", "aac", "mp3"].contains(&audio.as_str())
+        video == "h264" && ["", "aac", "mp3"].contains(&audio.as_str())
     };
     if copy_ok {
         if input
@@ -231,7 +245,7 @@ pub fn remux_or_convert(input: &Path, fmt: &str) -> Res<PathBuf> {
         let mut c = ffmpeg()?;
         c.arg("-i")
             .arg(input)
-            .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"])
+            .args(["-map", "0:V:0", "-map", "0:a:0?", "-c", "copy"])
             .arg(&out);
         if run(&mut c).is_ok() {
             return Ok(out);
@@ -247,4 +261,82 @@ pub fn convert_menu(input: &Path, title: &str, formats: &[&str]) -> Res<Option<P
         return Ok(None);
     };
     convert(input, formats[i]).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires FFmpeg and FFprobe"]
+    fn album_art_is_not_video() {
+        let dir = crate::tools::temp_folder(&std::env::temp_dir()).unwrap();
+        let input = dir.join("audio with cover.mp3");
+        run(ffmpeg()
+            .unwrap()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=64x64:duration=1",
+                "-map",
+                "0:a",
+                "-map",
+                "1:v",
+                "-c:a",
+                "libmp3lame",
+                "-c:v",
+                "mjpeg",
+                "-frames:v",
+                "1",
+                "-disposition:v",
+                "attached_pic",
+            ])
+            .arg(&input))
+        .unwrap();
+        assert!(has_stream(&input, "v:0").unwrap());
+        assert_eq!(
+            convert(&input, "mp4").unwrap_err(),
+            "this file has no video"
+        );
+        assert_eq!(compress(&input, 1.0).unwrap_err(), "this file has no video");
+        assert_eq!(
+            remux_or_convert(&input, "mkv").unwrap_err(),
+            "this file has no video"
+        );
+        assert!(convert(&input, "wav").unwrap().is_file());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg and FFprobe"]
+    fn compress_silent_portrait_without_overwriting() {
+        let dir = crate::tools::temp_folder(&std::env::temp_dir()).unwrap();
+        let input = dir.join("portrait.mkv");
+        run(ffmpeg()
+            .unwrap()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=240x420:duration=3",
+                "-c:v",
+                "ffv1",
+            ])
+            .arg(&input))
+        .unwrap();
+        let existing = dir.join("portrait_1mb.mp4");
+        fs::write(&existing, b"original").unwrap();
+        let out = compress(&input, 1.0).unwrap();
+        assert_eq!(fs::read(existing).unwrap(), b"original");
+        assert!(fs::metadata(&out).unwrap().len() <= 1024 * 1024);
+        assert!(has_stream(&out, "V:0").unwrap());
+        assert!(!has_stream(&out, "a:0").unwrap());
+        assert_eq!(compress(&out, 1.0).unwrap(), out);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
