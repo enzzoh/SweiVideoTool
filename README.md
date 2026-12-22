@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.png" width="140" alt="SweiVideoTool icon"></p>
+
 # SweiVideoTool
 
 **The editor's handy little helper, and a real time-saver.**
@@ -152,6 +154,7 @@ Run `cargo run --release` to build and start the app.
 **Structure:**
 
 ```
+build.rs       puts assets/icon.res in the .exe
 src/
   main.rs      main menu
   download.rs  downloading via yt-dlp, then convert/compress
