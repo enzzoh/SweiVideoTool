@@ -20,12 +20,6 @@ const FORMATS: [&str; 12] = [
     "png (thumbnail)",
 ];
 
-fn download_dir() -> PathBuf {
-    let home =
-        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or(".".into());
-    PathBuf::from(home).join("Downloads").join("SweiVideoTool")
-}
-
 /// Downloads a link with yt-dlp, then converts/compresses it to the chosen format.
 pub fn run_menu() -> Res<Option<PathBuf>> {
     header("download video");
@@ -72,7 +66,7 @@ pub fn run_menu() -> Res<Option<PathBuf>> {
     .unwrap_or(0);
 
     let mut c = cmd("yt-dlp")?;
-    let dir = download_dir();
+    let dir = crate::picker::videos_dir().join("SweiVideoTool");
     // download into an empty temp folder: whatever ends up there is the result,
     // and we never touch files the user already has
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

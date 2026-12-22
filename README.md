@@ -78,8 +78,8 @@ Just type the number of what you want and press Enter:
   0 - exit
 ```
 
-- **To pick a file**, just drag it into the window and press Enter.
-- **Downloads** go to your `Downloads/SweiVideoTool` folder.
+- **To pick a file**, a normal Windows file window opens, already in your Videos folder. Prefer dragging? Close it and drag the file into the terminal. (On Linux/macOS, just drag the file.)
+- **Downloads** go to the `SweiVideoTool` folder inside your **Videos** folder (`Movies` on macOS).
 - **Converted files** are saved right next to the original.
 - **Compressing:** just type the size you want in MB, like `8`, `10` or `25`.
 - **mp4 downloads** use H.264, so they play everywhere (up to 1080p on YouTube). Want 4K? Pick **mkv** and open it with [VLC](https://www.videolan.org/vlc/).
@@ -157,6 +157,7 @@ src/
   download.rs  downloading via yt-dlp, then convert/compress
   media.rs     compression and format conversion with FFmpeg
   pdf.rs       PDF conversions (Poppler, ImageMagick, LibreOffice)
+  picker.rs    file window and Videos folder (Windows API)
   tools.rs     finding/running external programs, safe output paths
   ui.rs        colors, menus and input
 ```

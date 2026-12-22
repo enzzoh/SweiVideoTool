@@ -28,6 +28,47 @@ fn probe(input: &Path, args: &[&str]) -> Res<String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
+/// Codec name of the first matching stream, or "" if there is none.
+fn codec(input: &Path, kind: &str) -> Res<String> {
+    let out = probe(
+        input,
+        &[
+            "-select_streams",
+            kind,
+            "-show_entries",
+            "stream=codec_name",
+        ],
+    )?;
+    // .ts files list the same stream twice
+    Ok(out
+        .split([',', '\r', '\n'])
+        .next()
+        .unwrap_or("")
+        .to_string())
+}
+
+/// Duration in seconds. Browser recordings (.webm) don't store it, so use the last timestamp.
+fn duration(input: &Path) -> Res<f64> {
+    let valid = |s: &str| {
+        s.trim()
+            .parse()
+            .ok()
+            .filter(|d: &f64| d.is_finite() && *d > 0.0)
+    };
+    if let Some(d) = valid(&probe(input, &["-show_entries", "format=duration"])?) {
+        return Ok(d);
+    }
+    let times = probe(
+        input,
+        &["-select_streams", "V:0", "-show_entries", "packet=pts_time"],
+    )?;
+    times
+        .lines()
+        .filter_map(|l| valid(l.trim_end_matches(',')))
+        .reduce(f64::max)
+        .ok_or_else(|| "couldn't read the video duration".into())
+}
+
 fn has_stream(input: &Path, kind: &str) -> Res<bool> {
     Ok(!probe(
         input,
@@ -44,35 +85,25 @@ pub fn compress(input: &Path, mb: f64) -> Res<PathBuf> {
     let is_mp4 = input
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
-    let codec = probe(
-        input,
-        &[
-            "-select_streams",
-            "V:0",
-            "-show_entries",
-            "stream=codec_name",
-        ],
-    )?;
+    let codec = codec(input, "V:0")?;
     // Uppercase V excludes embedded album covers and thumbnails.
     if codec.is_empty() {
         return Err("this file has no video".into());
     }
-    if size <= limit && is_mp4 && codec.starts_with("h264") {
+    if size <= limit && is_mp4 && codec == "h264" {
         println!("{GREEN}already under {mb} MB, no compression needed{RESET}");
         return Ok(input.to_path_buf());
     }
-    let dur: f64 = probe(input, &["-show_entries", "format=duration"])?
-        .parse()
-        .map_err(|_| "couldn't read the video duration".to_string())?;
-    if !dur.is_finite() || dur <= 0.0 {
-        return Err("invalid video duration".into());
-    }
+    let dur = duration(input)?;
     let audio = has_stream(input, "a:0")?;
     let out = output_for(input, &format!("_{mb}mb"), "mp4");
     let log = crate::tools::temp_folder(&std::env::temp_dir())?;
     let passlog = log.join("pass");
 
-    let mut budget = limit as f64 * 0.94;
+    // a small file with a big limit must not be inflated up to that limit:
+    // stop at twice the original size, or 2.5 Mbit/s (enough for 1080p) if that is more
+    let useful = (size as f64 * 2.0).max(dur * 2_500_000.0 / 8.0);
+    let mut budget = useful.min(limit as f64) * 0.94;
     let result = (|| {
         for attempt in 1..=4 {
             let total_k = budget * 8.0 / dur / 1000.0;
@@ -175,14 +206,14 @@ pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
         "wav" => ("a:0", &["-vn", "-c:a", "pcm_s16le"]),
         "flac" => ("a:0", &["-vn", "-c:a", "flac"]),
         "ogg" => ("a:0", &["-vn", "-c:a", "libvorbis", "-q:a", "6"]),
-        "opus" => ("a:0", &["-vn", "-c:a", "libopus", "-b:a", "160k"]),
+        "opus" => ("a:0", &["-vn", "-c:a", "libopus", "-b:a", "160k", "-ac", "2"]),
         "mp4" | "mov" | "mkv" => (
             "V:0",
             &["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-vf", EVEN, "-c:a", "aac", "-b:a", "192k"],
         ),
         "webm" => (
             "V:0",
-            &["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus"],
+            &["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus", "-ac", "2"],
         ),
         "avi" => ("V:0", &["-c:v", "mpeg4", "-q:v", "3", "-c:a", "libmp3lame", "-q:a", "2"]),
         "gif" => (
@@ -220,18 +251,12 @@ pub fn convert(input: &Path, fmt: &str) -> Res<PathBuf> {
 /// and the result plays everywhere (H.264 + AAC/MP3 for mp4/mov, anything for mkv);
 /// otherwise does a full conversion.
 pub fn remux_or_convert(input: &Path, fmt: &str) -> Res<PathBuf> {
-    let codec = |sel| {
-        probe(
-            input,
-            &["-select_streams", sel, "-show_entries", "stream=codec_name"],
-        )
-    };
-    let video = codec("V:0")?;
+    let video = codec(input, "V:0")?;
     if video.is_empty() {
         return Err("this file has no video".into());
     }
     let copy_ok = fmt == "mkv" || {
-        let audio = codec("a:0")?;
+        let audio = codec(input, "a:0")?;
         video == "h264" && ["", "aac", "mp3"].contains(&audio.as_str())
     };
     if copy_ok {
@@ -337,6 +362,35 @@ mod tests {
         assert!(has_stream(&out, "V:0").unwrap());
         assert!(!has_stream(&out, "a:0").unwrap());
         assert_eq!(compress(&out, 1.0).unwrap(), out);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg and FFprobe"]
+    fn surround_and_missing_duration() {
+        let dir = crate::tools::temp_folder(&std::env::temp_dir()).unwrap();
+        let surround = dir.join("surround.wav");
+        let tone = "sine=duration=1,aformat=channel_layouts=5.1(side)";
+        run(ffmpeg()
+            .unwrap()
+            .args(["-f", "lavfi", "-i", tone])
+            .arg(&surround))
+        .unwrap();
+        assert!(convert(&surround, "opus").is_ok());
+
+        // -live leaves the duration out, like browser recordings do
+        let live = dir.join("live.webm");
+        let video = "testsrc2=size=160x120:duration=2";
+        run(ffmpeg()
+            .unwrap()
+            .args(["-f", "lavfi", "-i", video, "-live", "1"])
+            .arg(&live))
+        .unwrap();
+        assert!((duration(&live).unwrap() - 2.0).abs() < 0.2);
+
+        // a big limit must not blow the file up to that size
+        let out = compress(&live, 100.0).unwrap();
+        assert!(fs::metadata(out).unwrap().len() < 5 * 1024 * 1024);
         fs::remove_dir_all(dir).unwrap();
     }
 }

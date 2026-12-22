@@ -82,7 +82,15 @@ pub fn temp_folder(parent: &Path) -> Res<PathBuf> {
 
 /// Output path next to `input` that never overwrites an existing file.
 pub fn output_for(input: &Path, suffix: &str, ext: &str) -> PathBuf {
-    let stem = input.file_stem().unwrap_or_default().to_string_lossy();
+    let mut stem = input
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    // a file name can't pass 255 characters; leave room for the suffix, "_2" and extension
+    while stem.len() + suffix.len() + ext.len() > 245 {
+        stem.pop();
+    }
     let dir = input.parent().unwrap_or(Path::new("."));
     let dot = if ext.is_empty() {
         String::new()
@@ -118,6 +126,13 @@ mod tests {
             dir.join("clip.v2_8mb_2.mp4")
         );
         assert_eq!(output_for(&input, "_pages", ""), dir.join("clip.v2_pages"));
+        let long = output_for(
+            &dir.join(format!("{}.mkv", "ã".repeat(125))),
+            "_180mb",
+            "mp4",
+        );
+        fs::write(&long, "").unwrap();
+        assert!(long.to_string_lossy().ends_with("ã_180mb.mp4"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,5 +1,6 @@
+use crate::picker::{self, Kind};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const GREEN: &str = "\x1b[92m";
 pub const RED: &str = "\x1b[91m";
@@ -47,6 +48,11 @@ pub fn ask(prompt: &str) -> String {
     io::stdout().flush().ok();
     let mut s = String::new();
     match io::stdin().read_line(&mut s) {
+        // a broken character in a dragged name must not close the app
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            println!("{RED}couldn't read that text{RESET}");
+            String::new()
+        }
         Ok(0) | Err(_) => std::process::exit(0),
         _ => s.trim().to_string(),
     }
@@ -100,24 +106,69 @@ pub fn clean_path(raw: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-pub fn ask_file() -> Option<PathBuf> {
+/// Makes a real file name comparable with what the terminal typed for it.
+/// On drag/paste, Windows consoles swap "—" for "-", curly quotes for straight ones and
+/// no-break spaces for normal ones; emoji and invisible characters may get lost.
+fn fold_name(name: &str) -> String {
+    name.chars()
+        .filter_map(|c| match c {
+            '\u{2010}'..='\u{2015}' => Some('-'),
+            '\u{2018}' | '\u{2019}' => Some('\''),
+            '\u{201C}'..='\u{201E}' => Some('"'),
+            '?' => None, // stands for a lost character; not allowed in Windows names
+            c if c.is_whitespace() => Some(' '),
+            c if c.is_ascii() || c.is_alphanumeric() => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Finds the path on disk even if the terminal changed special characters in it.
+/// Gives up when more than one name matches, so it never picks the wrong file.
+fn find_path(p: &Path) -> Option<PathBuf> {
+    if p.exists() {
+        return Some(p.to_path_buf());
+    }
+    let wanted = fold_name(&p.file_name()?.to_string_lossy());
+    let parent = match p.parent()? {
+        d if d.as_os_str().is_empty() => Path::new("."),
+        d => d,
+    };
+    let mut matches = std::fs::read_dir(find_path(parent)?)
+        .ok()?
+        .flatten()
+        .filter(|e| fold_name(&e.file_name().to_string_lossy()) == wanted);
+    let found = matches.next()?.path();
+    matches.next().is_none().then_some(found)
+}
+
+/// Opens the file window right away; if the user closes it, falls back to typing or dragging.
+pub fn ask_file(kind: Kind) -> Option<PathBuf> {
+    let prompt = if cfg!(windows) {
+        "press enter to choose a file, or drag it here, or 0 to go back"
+    } else {
+        "drag the file here, or 0 to go back"
+    };
+    let mut raw = String::new();
     loop {
-        let raw = ask("drag the file here, or 0 to go back");
         if raw == "0" {
             return None;
         }
-        let p = clean_path(&raw);
-        match p.canonicalize() {
-            // canonicalize on Windows returns \\?\ paths, which some programs reject
-            Ok(abs) if abs.is_file() => {
-                return Some(if cfg!(windows) {
-                    std::path::absolute(&p).unwrap_or(p)
-                } else {
-                    abs
-                })
+        let picked = if raw.is_empty() {
+            picker::pick(kind)
+        } else {
+            let p = clean_path(&raw);
+            let found = find_path(&p).filter(|f| f.is_file());
+            if found.is_none() {
+                println!("{RED}file not found: {}{RESET}", p.display());
             }
-            _ => println!("{RED}file not found: {}{RESET}", p.display()),
+            found
+        };
+        if let Some(p) = picked {
+            println!("{DIM}{}{RESET}", p.display());
+            return Some(std::path::absolute(&p).unwrap_or(p));
         }
+        raw = ask(prompt);
     }
 }
 
@@ -144,7 +195,7 @@ fn parse_mb(s: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_path, parse_mb};
+    use super::{clean_path, find_path, parse_mb};
 
     #[test]
     fn parse_mb_accepts_common_spellings() {
@@ -171,5 +222,23 @@ mod tests {
             );
             assert_eq!(clean_path(r"/v/it\'s.mp4"), PathBuf::from("/v/it's.mp4"));
         }
+    }
+
+    #[test]
+    fn find_path_survives_characters_changed_by_the_terminal() {
+        let dir = crate::tools::temp_folder(&std::env::temp_dir()).unwrap();
+        let sub = dir.join("Vídeos — 2026");
+        std::fs::create_dir(&sub).unwrap();
+        let real = sub.join("Entrar · Sanbig — Mozilla\u{a0}Firefox 🔥\u{200b}.mp4");
+        std::fs::write(&real, "").unwrap();
+        let typed = dir.join("Vídeos - 2026/Entrar · Sanbig - Mozilla Firefox ??.mp4");
+        assert_eq!(find_path(&typed), Some(real.clone()));
+        assert_eq!(find_path(&real), Some(real));
+        assert_eq!(find_path(&sub.join("other.mp4")), None);
+        // two candidates: refuse to guess
+        std::fs::write(sub.join("a – b.mp4"), "").unwrap();
+        std::fs::write(sub.join("a — b.mp4"), "").unwrap();
+        assert_eq!(find_path(&sub.join("a - b.mp4")), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

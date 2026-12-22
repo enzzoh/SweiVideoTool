@@ -1,6 +1,7 @@
 mod download;
 mod media;
 mod pdf;
+mod picker;
 mod tools;
 mod ui;
 
@@ -23,14 +24,16 @@ const MENU: [&str; 8] = [
 fn compress_local() -> Res<Option<PathBuf>> {
     header("compress video");
     let Some(mb) = ask_mb() else { return Ok(None) };
-    let Some(f) = ask_file() else { return Ok(None) };
+    let Some(f) = ask_file(picker::VIDEO) else {
+        return Ok(None);
+    };
     media::compress(&f, mb).map(Some)
 }
 
 /// Asks for a file, then a target format; going back (0) is not an error.
-fn convert_file(title: &str, formats: &[&str]) -> Res<Option<PathBuf>> {
+fn convert_file(title: &str, kind: picker::Kind, formats: &[&str]) -> Res<Option<PathBuf>> {
     header(title);
-    match ask_file() {
+    match ask_file(kind) {
         Some(f) => media::convert_menu(&f, title, formats),
         None => Ok(None),
     }
@@ -201,9 +204,9 @@ fn main() {
         let result = match op {
             0 => download::run_menu(),
             1 => compress_local(),
-            // video → audio and audio → audio are the same ffmpeg conversion
-            2 | 4 => convert_file(MENU[op], &AUDIO_FORMATS),
-            3 => convert_file(MENU[op], &VIDEO_FORMATS),
+            2 => convert_file(MENU[op], picker::VIDEO, &AUDIO_FORMATS),
+            3 => convert_file(MENU[op], picker::VIDEO, &VIDEO_FORMATS),
+            4 => convert_file(MENU[op], picker::AUDIO, &AUDIO_FORMATS),
             5 => pdf::run_menu(),
             6 => status(),
             _ => update(),
